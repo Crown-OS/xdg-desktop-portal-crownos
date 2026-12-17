@@ -8,7 +8,7 @@ use crownui::{
 
 use crate::options::{AlertOption, OptionKind};
 
-use super::themed;
+use super::{palette::PopupPalette, themed};
 
 const OPTION_GAP: f32 = 8.0;
 const LABEL_SIZE: f32 = 13.0;
@@ -58,7 +58,7 @@ pub fn option_values(states: &[OptionState], runtime: &mut Runtime) -> Vec<Strin
         .collect()
 }
 
-pub fn options_view(cx: &mut Cx, states: &[OptionState]) -> AnyView {
+pub fn options_view(cx: &mut Cx, states: &[OptionState]) -> impl View + Styled + use<> {
     let theme = use_theme(cx);
     let rows: Vec<AnyView> = states
         .iter()
@@ -67,12 +67,12 @@ pub fn options_view(cx: &mut Cx, states: &[OptionState]) -> AnyView {
             Control::List { items, selected } => vstack((
                 text(state.label.clone())
                     .text_size(LABEL_SIZE)
-                    .text_color(themed(theme, |theme: &Theme| theme.text.body)),
+                    .text_color(themed(theme, |theme: &Theme| PopupPalette::of(theme).body)),
                 radio_group(items.iter().cloned(), *selected),
             ))
             .gap(OPTION_GAP)
             .boxed(),
         })
         .collect();
-    vstack(rows).gap(OPTION_GAP).boxed()
+    vstack(rows).gap(OPTION_GAP)
 }

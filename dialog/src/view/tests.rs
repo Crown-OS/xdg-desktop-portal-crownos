@@ -104,6 +104,52 @@ fn escape_declines() {
 }
 
 #[test]
+fn the_actions_have_the_size_and_the_order_of_the_design() {
+    let mut dialog = Dialog::open(QUESTION);
+    let allow = dialog.app.find(role(Role::Button).name("Allow")).bounds;
+    let refuse = dialog
+        .app
+        .find(role(Role::Button).name("Don't Allow"))
+        .bounds;
+    for pill in [allow, refuse] {
+        assert_eq!((pill.size.width, pill.size.height), (180.0, 48.0));
+    }
+    assert_eq!(allow.origin.y, refuse.origin.y);
+    assert_eq!(allow.origin.x - refuse.origin.x, 188.0);
+}
+
+#[test]
+fn a_long_label_takes_a_row_of_its_own() {
+    let mut dialog = Dialog::open(&[
+        "--title",
+        "Share?",
+        "--choice",
+        "grant=Allow Until I Log Out",
+        "--cancel",
+        "Don't Allow",
+    ]);
+    let grant = role(Role::Button).name("Allow Until I Log Out");
+    let grant = dialog.app.find(grant).bounds;
+    let refuse = dialog
+        .app
+        .find(role(Role::Button).name("Don't Allow"))
+        .bounds;
+    assert_eq!((grant.size.width, refuse.size.width), (368.0, 368.0));
+    assert_eq!(refuse.origin.y - grant.origin.y, 56.0);
+}
+
+#[test]
+fn enter_grants_and_tab_reaches_the_refusal() {
+    let mut dialog = Dialog::open(QUESTION);
+    dialog.app.press_key("Enter");
+    assert_eq!(dialog.answers(), [Answer::Choice("grant".to_owned())]);
+
+    let mut dialog = Dialog::open(QUESTION);
+    dialog.app.press_key("Tab").press_key("Enter");
+    assert_eq!(dialog.answers(), [Answer::Cancel]);
+}
+
+#[test]
 fn a_picker_confirms_only_a_picked_row_of_the_open_tab() {
     let mut dialog = Dialog::open(PICKER);
     assert!(dialog.share_disabled());

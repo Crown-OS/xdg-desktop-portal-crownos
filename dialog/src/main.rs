@@ -12,7 +12,7 @@ use std::process::ExitCode;
 
 use crownui::{
     AppConfig, kit,
-    prelude::{Anchor, KeyboardInteractivity, Layer, LayerOptions, TRANSPARENT},
+    prelude::{Anchor, CornerShape, KeyboardInteractivity, Layer, LayerOptions, TRANSPARENT},
 };
 
 use alert::Alert;
@@ -39,6 +39,7 @@ fn main() -> ExitCode {
     let config = AppConfig::new(alert.title.clone())
         .app_id(NAMESPACE)
         .clear_color(TRANSPARENT)
+        .corner_shape(CornerShape::Squircle)
         .font(kit::inter_font().to_vec(), Some(kit::INTER_FAMILY))
         .layer(layer);
     let answered = alert.clone();

@@ -1,44 +1,53 @@
-//! The alert: a modal card over a dimmed output with a glyph, a bold title,
-//! the message and the actions. A question stacks one tinted button per
-//! choice over Cancel; a picker shows tabs over the sections, the open
-//! section's rows, and Cancel beside a confirm button that waits for a pick.
-
-use crownui::{
-    kit::{
-        ButtonOptions, ButtonVariant, Choice, DialogOptions, Theme, ToggleGroupOptions, ToggleItem,
-        button, choice_list, dialog, icon_colored, icons, provide_configured_theme, toggle_group,
-        use_theme,
-    },
-    prelude::{
-        AnyView, Color, IntoProp, Listeners, Runtime, Semantic, Signal, Styled, View, bind,
-        component, hstack, keyed, scroll_view, text, vstack,
-    },
-};
+//! The alert: a frosted popup in the middle of the output with a bold title,
+//! the message and the actions. A question has one accent pill per choice
+//! beside Cancel; a picker shows tabs over the sections, the open section's
+//! rows, and Cancel beside a confirm button that waits for a pick.
 
 use std::rc::Rc;
 
-use crate::alert::{Alert, AlertIcon, Section};
+use crownui::{
+    ext::{Key, NamedKey},
+    kit::{
+        Choice, Theme, ToggleGroupOptions, ToggleItem, choice_list, icons,
+        provide_configured_theme, toggle_group, use_theme,
+    },
+    prelude::{
+        AnyView, Color, Cx, IntoProp, Listeners, Runtime, Semantic, Signal, Styled, View, bind,
+        component, keyed, scroll_view, text, vstack,
+    },
+};
+
+use crate::alert::{Alert, Section};
 use crate::answer::{Answer, Reply};
 
+mod action;
 mod options;
+mod palette;
+mod panel;
 #[cfg(test)]
 mod tests;
 
+use action::{Emphasis, action, action_row};
 use options::{OptionState, option_states, option_values, options_view};
+use palette::PopupPalette;
+use panel::panel;
 
 /// Where the user's answer goes, with the values of the extra questions: the
 /// binary prints it and exits, tests record it.
 type Respond = Rc<dyn Fn(&mut Runtime, Answer)>;
 
-const QUESTION_WIDTH: f32 = 320.0;
-/// The picker is wider: its rows carry a name and a line of detail.
-const PICKER_WIDTH: f32 = 400.0;
-const ICON_SIZE: f32 = 64.0;
-const ICON_STROKE: f32 = 1.5;
-const TITLE_SIZE: f32 = 14.5;
-const MESSAGE_SIZE: f32 = 14.0;
-const CONTENT_GAP: f32 = 12.0;
-const BUTTON_GAP: f32 = 8.0;
+type ThemeColor = fn(&Theme) -> Color;
+
+/// The text stands further in than the controls under it.
+const TEXT_INSET: f32 = 14.0;
+const TEXT_GAP: f32 = 6.0;
+const TITLE_SIZE: f32 = 17.0;
+const TITLE_LEADING: f32 = 22.0 / TITLE_SIZE;
+const TITLE_TRACKING: f32 = -0.238;
+const MESSAGE_SIZE: f32 = 15.0;
+const MESSAGE_LEADING: f32 = 20.0 / MESSAGE_SIZE;
+const MESSAGE_TRACKING: f32 = -0.27;
+const PICKER_GAP: f32 = 12.0;
 /// About three rows show before the list scrolls.
 const LIST_MAX_HEIGHT: f32 = 236.0;
 
@@ -53,8 +62,8 @@ pub fn after_first_frames(root: impl View + 'static, then: fn()) -> impl View {
     })
 }
 
-/// The whole overlay: closing the dialog any other way than a button declines,
-/// without the values of the extra questions, so nothing is remembered.
+/// The whole overlay: Escape declines without the values of the extra
+/// questions, so nothing is remembered.
 pub fn root(alert: Alert, deliver: impl Fn(Reply) + 'static) -> impl View {
     let deliver = Rc::new(deliver);
     component(move |cx| {
@@ -68,84 +77,79 @@ pub fn root(alert: Alert, deliver: impl Fn(Reply) + 'static) -> impl View {
                 option_values: option_values(&answered_states, runtime),
             });
         });
-        let open = cx.signal(true);
-        cx.effect(move |runtime| {
-            if !open.get(runtime) {
-                deliver(Reply {
-                    answer: Answer::Cancel,
-                    option_values: Vec::new(),
-                });
-            }
-        });
-        dialog(open, move || {
-            content(alert.clone(), Rc::clone(&states), respond.clone())
-        })
-        .dismiss_on_scrim(false)
+        vstack(content(cx, &alert, &states, &respond))
+            .w_full()
+            .h_full()
+            .items_center()
+            .justify_center()
+            .on_key_down(move |_, event| {
+                if event.key == Key::Named(NamedKey::Escape) {
+                    event.prevent_default();
+                    deliver(Reply {
+                        answer: Answer::Cancel,
+                        option_values: Vec::new(),
+                    });
+                }
+            })
     })
 }
 
-fn content(alert: Alert, states: Rc<[OptionState]>, respond: Respond) -> impl View {
-    component(move |cx| {
-        let theme = use_theme(cx);
-        let questions_below_message = (!states.is_empty()).then(|| options_view(cx, &states));
-        let width = match alert.confirm {
-            Some(_) => PICKER_WIDTH,
-            None => QUESTION_WIDTH,
-        };
-        let actions = match alert.confirm.clone() {
-            Some(confirm) => {
-                let tab = cx.signal(0);
-                let picked = cx.signal(None);
-                cx.effect(move |runtime| {
-                    tab.get(runtime);
-                    picked.set(runtime, None);
-                });
-                picker(&alert, confirm, tab, picked, respond)
-            }
-            None => questions(&alert, respond),
-        };
-        vstack((
-            glyph(alert.icon),
-            text(alert.title.clone())
-                .text_size(TITLE_SIZE)
-                .font_semibold()
-                .text_color(themed(theme, |theme| theme.text.primary)),
-            text(alert.message.clone())
-                .text_size(MESSAGE_SIZE)
-                .text_color(themed(theme, |theme| theme.text.body)),
-            questions_below_message,
-            actions,
-        ))
-        .gap(CONTENT_GAP)
-        .w(width)
-    })
+fn content(
+    cx: &mut Cx,
+    alert: &Alert,
+    states: &[OptionState],
+    respond: &Respond,
+) -> impl View + use<> {
+    let questions_below_message =
+        (!states.is_empty()).then(|| options_view(cx, states).px(TEXT_INSET));
+    let actions = match &alert.confirm {
+        Some(confirm) => picker(cx, alert, confirm, respond),
+        None => questions(cx, alert, respond),
+    };
+    panel((details(cx, alert), questions_below_message, actions))
 }
 
-fn questions(alert: &Alert, respond: Respond) -> AnyView {
+fn details(cx: &mut Cx, alert: &Alert) -> impl View + use<> {
+    let theme = use_theme(cx);
+    vstack((
+        text(alert.title.clone())
+            .text_size(TITLE_SIZE)
+            .leading(TITLE_LEADING)
+            .tracking(TITLE_TRACKING)
+            .font_semibold()
+            .text_color(themed(theme, |theme| PopupPalette::of(theme).title)),
+        text(alert.message.clone())
+            .text_size(MESSAGE_SIZE)
+            .leading(MESSAGE_LEADING)
+            .tracking(MESSAGE_TRACKING)
+            .text_color(themed(theme, |theme| PopupPalette::of(theme).body)),
+    ))
+    .gap(TEXT_GAP)
+    .px(TEXT_INSET)
+}
+
+fn questions(cx: &mut Cx, alert: &Alert, respond: &Respond) -> AnyView {
     let choices: Vec<AnyView> = alert
         .choices()
         .map(|choice| {
             let id = choice.id.clone();
-            let respond = respond.clone();
-            button(choice.label.clone())
-                .variant(ButtonVariant::Tinted)
-                .stretch()
-                .on_click(move |cx, _| respond(cx, Answer::Choice(id.clone())))
-                .boxed()
+            let respond = Rc::clone(respond);
+            action(cx, &choice.label, Emphasis::Accent, move |runtime| {
+                respond(runtime, Answer::Choice(id.clone()));
+            })
+            .boxed()
         })
         .collect();
-    vstack((choices, cancel_button(&alert.cancel, respond)))
-        .gap(BUTTON_GAP)
-        .boxed()
+    action_row((choices, cancel_action(cx, &alert.cancel, respond))).boxed()
 }
 
-fn picker(
-    alert: &Alert,
-    confirm: String,
-    tab: Signal<usize>,
-    picked: Signal<Option<usize>>,
-    respond: Respond,
-) -> AnyView {
+fn picker(cx: &mut Cx, alert: &Alert, confirm: &str, respond: &Respond) -> AnyView {
+    let tab = cx.signal(0);
+    let picked = cx.signal(None);
+    cx.effect(move |runtime| {
+        tab.get(runtime);
+        picked.set(runtime, None);
+    });
     let tabs = (alert.sections.len() > 1).then(|| {
         let items = alert
             .sections
@@ -153,41 +157,34 @@ fn picker(
             .map(|section| ToggleItem::text(section.title.clone()));
         toggle_group(items, tab).stretch()
     });
-    let sections = alert.sections.clone();
+    let sections: Rc<[Section]> = alert.sections.as_slice().into();
+    let shown_sections = Rc::clone(&sections);
     let rows = keyed(
         move |runtime| tab.get(runtime),
-        move |_, open| match sections.get(open) {
+        move |_, open| match shown_sections.get(open) {
             Some(section) => choice_list(section_choices(section), picked).boxed(),
             None => vstack(()).boxed(),
         },
     );
-    let sections = alert.sections.clone();
-    let confirm_respond = respond.clone();
-    let share = button(confirm)
-        .variant(ButtonVariant::Tinted)
-        .stretch()
-        .disabled(bind(move |runtime: &mut Runtime| {
-            picked.get(runtime).is_none()
-        }))
-        .on_click(move |cx, _| {
-            let id = picked.get(cx).and_then(|row| {
-                let section = sections.get(tab.get(cx))?;
-                Some(section.choices.get(row)?.id.clone())
-            });
-            if let Some(id) = id {
-                confirm_respond(cx, Answer::Choice(id));
-            }
+    let confirm_respond = Rc::clone(respond);
+    let share = action(cx, confirm, Emphasis::Accent, move |runtime| {
+        let id = picked.get(runtime).and_then(|row: usize| {
+            let section = sections.get(tab.get(runtime))?;
+            Some(section.choices.get(row)?.id.clone())
         });
+        if let Some(id) = id {
+            confirm_respond(runtime, Answer::Choice(id));
+        }
+    })
+    .disabled(bind(move |runtime: &mut Runtime| {
+        picked.get(runtime).is_none()
+    }));
     vstack((
         tabs,
         scroll_view(rows).max_h(LIST_MAX_HEIGHT),
-        hstack((
-            cancel_button(&alert.cancel, respond).flex_1(),
-            share.flex_1(),
-        ))
-        .gap(BUTTON_GAP),
+        action_row((share, cancel_action(cx, &alert.cancel, respond))),
     ))
-    .gap(CONTENT_GAP)
+    .gap(PICKER_GAP)
     .boxed()
 }
 
@@ -200,11 +197,11 @@ fn section_choices(section: &Section) -> Vec<Choice> {
         .collect()
 }
 
-fn cancel_button(label: &str, respond: Respond) -> impl View + Styled + use<> {
-    button(label.to_owned())
-        .variant(ButtonVariant::Secondary)
-        .stretch()
-        .on_click(move |cx, _| respond(cx, Answer::Cancel))
+fn cancel_action(cx: &mut Cx, label: &str, respond: &Respond) -> impl View + use<> {
+    let respond = Rc::clone(respond);
+    action(cx, label, Emphasis::Plain, move |runtime| {
+        respond(runtime, Answer::Cancel);
+    })
 }
 
 fn section_icon(title: &str) -> &'static str {
@@ -215,15 +212,6 @@ fn section_icon(title: &str) -> &'static str {
     }
 }
 
-fn glyph(kind: AlertIcon) -> impl View {
-    let (body, color): (&'static str, fn(&Theme) -> Color) = match kind {
-        AlertIcon::Caution => (icons::TRIANGLE_ALERT, |theme| theme.status.warning),
-        AlertIcon::Screen => (icons::SCREEN_SHARE, |theme| theme.accent.end),
-        AlertIcon::Access => (icons::SHIELD_QUESTION_MARK, |theme| theme.accent.end),
-    };
-    icon_colored(body, ICON_STROKE, color).size(ICON_SIZE)
-}
-
-fn themed(theme: Signal<Theme>, pick: fn(&Theme) -> Color) -> impl IntoProp<Color> {
+fn themed(theme: Signal<Theme>, pick: ThemeColor) -> impl IntoProp<Color> {
     bind(move |runtime| theme.with(runtime, pick))
 }

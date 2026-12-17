@@ -24,13 +24,6 @@ use crownos_config::consent_dialog::{OptionShape, QuestionShape};
 
 use crate::options::{self, AlertOption, OptionKind};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum AlertIcon {
-    Caution,
-    Screen,
-    Access,
-}
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Choice {
     pub id: String,
@@ -46,7 +39,6 @@ pub struct Section {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Alert {
-    pub icon: AlertIcon,
     pub title: String,
     pub message: String,
     pub sections: Vec<Section>,
@@ -59,7 +51,6 @@ pub struct Alert {
 impl Alert {
     pub fn parse(mut args: impl Iterator<Item = String>) -> anyhow::Result<Self> {
         let mut alert = Self {
-            icon: AlertIcon::Caution,
             title: String::new(),
             message: String::new(),
             sections: Vec::new(),
@@ -72,7 +63,7 @@ impl Alert {
                 .next()
                 .with_context(|| format!("{flag} needs a value"))?;
             match flag.as_str() {
-                "--icon" => alert.icon = icon(&value)?,
+                "--icon" => check_icon(&value)?,
                 "--title" => alert.title = value,
                 "--message" => alert.message = value,
                 "--cancel" => alert.cancel = value,
@@ -141,11 +132,10 @@ impl Alert {
     }
 }
 
-fn icon(name: &str) -> anyhow::Result<AlertIcon> {
+/// Callers name the kind of question, but the popup draws no icon.
+fn check_icon(name: &str) -> anyhow::Result<()> {
     match name {
-        "warning" => Ok(AlertIcon::Caution),
-        "screen" => Ok(AlertIcon::Screen),
-        "access" => Ok(AlertIcon::Access),
+        "warning" | "screen" | "access" => Ok(()),
         _ => bail!("unknown icon {name}"),
     }
 }

@@ -12,6 +12,16 @@ crownos-portal-dialog --icon warning --title T --message M --cancel Deny \
     --list "Show" --item "Window list" --item "Titles" --initial 0
 ```
 
+## The style
+
+The dialog follows the "Popup" page of the CrownOS design file. `dialog/src/view/palette.rs` holds
+its colors: the light theme uses the design's "Light" mode and the dark theme its "Black" mode. The
+button that says yes follows the accent of the user. The design has no icon, so the dialog accepts
+`--icon` but does not draw one.
+
+The design uses tighter letter spacing than the dialog shows: Impeller does not support letter
+spacing.
+
 ## The answer
 
 The dialog prints nothing. The answer is the exit status, as `crownos_config::consent_dialog`
