@@ -337,6 +337,35 @@ mod tests {
     }
 
     #[test]
+    fn screen_choices_keep_their_connector_when_models_match() {
+        let outputs = vec![
+            output("DP-1", "Panel"),
+            output("DP-2", " Panel "),
+            output("HDMI-A-1", "  "),
+            output("eDP-1", " Laptop "),
+        ];
+        assert_eq!(labels(&outputs[..1]), ["Entire Screen"]);
+        assert_eq!(labels(&outputs), ["DP-1", "DP-2", "HDMI-A-1", "Laptop"]);
+        let catalog = Catalog {
+            outputs,
+            windows: Vec::new(),
+            workspaces: Vec::new(),
+        };
+        assert_eq!(describe(&Source::Output("DP-2".into()), &catalog), "DP-2");
+        assert_eq!(
+            describe(&Source::Output("eDP-1".into()), &catalog),
+            "Laptop"
+        );
+    }
+
+    #[test]
+    fn a_closed_dialog_returns_no_grant_or_saved_options() {
+        let result = answered(&[OptionShape::Checkbox], None);
+        assert!(!result.granted);
+        assert_eq!(result.option_values, None);
+    }
+
+    #[test]
     fn windows_are_only_offered_when_asked_for() {
         let catalog = Catalog {
             outputs: vec![output("DP-1", "Panel")],
