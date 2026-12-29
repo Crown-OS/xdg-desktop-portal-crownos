@@ -359,10 +359,13 @@ mod tests {
     }
 
     #[test]
-    fn a_closed_dialog_returns_no_grant_or_saved_options() {
-        let result = answered(&[OptionShape::Checkbox], None);
-        assert!(!result.granted);
-        assert_eq!(result.option_values, None);
+    fn a_dialog_without_an_answer_returns_no_grant_or_saved_options() {
+        use crownos_config::consent_dialog::{DECLINED, MISUSED};
+        for status in [None, Some(DECLINED.into()), Some(MISUSED.into())] {
+            let result = answered(&[OptionShape::Checkbox], status);
+            assert!(!result.granted, "status {status:?}");
+            assert_eq!(result.option_values, None, "status {status:?}");
+        }
     }
 
     #[test]
